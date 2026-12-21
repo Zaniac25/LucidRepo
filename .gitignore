@@ -17,3 +17,5 @@ uploads/
 # OS
 Thumbs.db
 "@ | Set-Content .gitignore
+# Editor
+.vscode/
