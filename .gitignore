@@ -19,3 +19,6 @@ Thumbs.db
 "@ | Set-Content .gitignore
 # Editor
 .vscode/
+
+# Editor
+.vscode/
