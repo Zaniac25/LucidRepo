@@ -1,21 +1,28 @@
-import { useEffect, useState } from "react";
-import api from "./api/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import AuthProvider from "./auth/AuthProvider";
+import ProtectedRoute from "./auth/ProtectedRoute";
+import AuthPage from "./pages/AuthPage";
+import Dashboard from "./pages/Dashboard";
 
 function App() {
-  const [status, setStatus] = useState("checking...");
-
-  useEffect(() => {
-    api
-      .get("/health")
-      .then((res) => setStatus(`${res.data.status} (${res.data.service})`))
-      .catch(() => setStatus("backend unreachable"));
-  }, []);
-
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-900">
-      <h1 className="text-4xl font-bold text-emerald-400">LucidRepo</h1>
-      <p className="text-slate-300">Backend status: {status}</p>
-    </div>
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<AuthPage mode="login" />} />
+          <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
 
