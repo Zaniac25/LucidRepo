@@ -1,16 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+import shutil
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.services.github_download import download_github_project, project_dir
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
 def get_owned_project(project_id: int, db: Session, user: models.User) -> models.Project:
-    """Find a project that belongs to this user. Otherwise 404 (never reveal it exists)."""
     project = db.scalar(
         select(models.Project).where(
             models.Project.id == project_id,
@@ -25,6 +27,7 @@ def get_owned_project(project_id: int, db: Session, user: models.User) -> models
 @router.post("", response_model=schemas.ProjectOut, status_code=status.HTTP_201_CREATED)
 def create_project(
     payload: schemas.ProjectCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
@@ -51,6 +54,7 @@ def create_project(
     db.add(project)
     db.commit()
     db.refresh(project)
+    background_tasks.add_task(download_github_project, project.id)
     return project
 
 
@@ -84,4 +88,5 @@ def delete_project(
     project = get_owned_project(project_id, db, current_user)
     db.delete(project)
     db.commit()
+    shutil.rmtree(project_dir(project_id), ignore_errors=True)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

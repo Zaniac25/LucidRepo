@@ -22,3 +22,7 @@ Thumbs.db
 
 # Editor
 .vscode/
+
+# LucidRepo downloaded repos
+backend/storage/
+.pytest_cache/
