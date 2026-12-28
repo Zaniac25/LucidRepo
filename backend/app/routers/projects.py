@@ -1,13 +1,24 @@
 import shutil
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models, schemas
+from app import config, models, schemas
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.services.github_download import download_github_project, project_dir
+from app.services.github_download import download_github_project
+from app.services.project_storage import project_dir
+from app.services.zip_upload import process_zip_project
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -55,6 +66,45 @@ def create_project(
     db.commit()
     db.refresh(project)
     background_tasks.add_task(download_github_project, project.id)
+    return project
+
+
+@router.post("/upload", response_model=schemas.ProjectOut, status_code=status.HTTP_201_CREATED)
+def upload_project(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    if not filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Please upload a .zip file")
+    if file.size is not None and file.size > config.MAX_DOWNLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="ZIP file is too large")
+
+    project = models.Project(
+        owner_id=current_user.id,
+        name=filename[:-4][:255] or "project",
+        source_type="zip",
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+
+    try:
+        base = project_dir(project.id)
+        shutil.rmtree(base, ignore_errors=True)
+        base.mkdir(parents=True)
+        # We choose the file name on disk. The user's file name is never used in a path.
+        with open(base / "upload.zip", "wb") as out:
+            shutil.copyfileobj(file.file, out)
+    except OSError:
+        db.delete(project)
+        db.commit()
+        shutil.rmtree(project_dir(project.id), ignore_errors=True)
+        raise HTTPException(status_code=500, detail="Could not save the uploaded file")
+
+    background_tasks.add_task(process_zip_project, project.id)
     return project
 
 

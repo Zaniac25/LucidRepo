@@ -9,17 +9,14 @@ import httpx
 from app import config
 from app.database import SessionLocal
 from app.models import Project
-from app.services.safe_zip import UnsafeZipError, extract_zip_safely
+from app.services.project_storage import project_dir, set_status, unpack_project
+from app.services.safe_zip import UnsafeZipError
 
 logger = logging.getLogger("lucidrepo.download")
 
 
 class DownloadError(Exception):
     """A problem we can explain to the user."""
-
-
-def project_dir(project_id: int) -> Path:
-    return config.STORAGE_DIR / "projects" / str(project_id)
 
 
 def _download_zip(owner: str, repo: str, dest: Path) -> None:
@@ -49,16 +46,6 @@ def _download_zip(owner: str, repo: str, dest: Path) -> None:
                     f.write(chunk)
 
 
-def _set_status(db, project_id: int, status: str, error: str | None) -> None:
-    project = db.get(Project, project_id)
-    if project is None:
-        shutil.rmtree(project_dir(project_id), ignore_errors=True)
-        return
-    project.status = status
-    project.error_message = error
-    db.commit()
-
-
 def download_github_project(project_id: int) -> None:
     """Background task. It needs its own database session, because the request's session is closed."""
     db = SessionLocal()
@@ -74,34 +61,24 @@ def download_github_project(project_id: int) -> None:
 
         shutil.rmtree(base, ignore_errors=True)
         zip_path = base / "download.zip"
-        partial = base / "source.partial"
 
         _download_zip(owner, repo, zip_path)
-        extract_zip_safely(
-            zip_path,
-            partial,
-            strip_top_level=True,  
-            max_entries=config.MAX_ENTRIES,
-            max_total_bytes=config.MAX_UNCOMPRESSED_BYTES,
-            max_file_bytes=config.MAX_FILE_BYTES,
-        )
-        partial.rename(base / "source")
-        zip_path.unlink(missing_ok=True)
-        _set_status(db, project_id, "ready", None)
+        unpack_project(project_id, zip_path, strip_top_level=True)
+        set_status(db, project_id, "ready", None)
 
     except (DownloadError, UnsafeZipError) as exc:
         shutil.rmtree(base, ignore_errors=True)
-        _set_status(db, project_id, "failed", str(exc))
+        set_status(db, project_id, "failed", str(exc))
     except httpx.HTTPError:
         shutil.rmtree(base, ignore_errors=True)
-        _set_status(db, project_id, "failed", "Could not reach GitHub")
+        set_status(db, project_id, "failed", "Could not reach GitHub")
     except zipfile.BadZipFile:
         shutil.rmtree(base, ignore_errors=True)
-        _set_status(db, project_id, "failed", "Downloaded file is not a valid ZIP")
+        set_status(db, project_id, "failed", "Downloaded file is not a valid ZIP")
     except Exception:
         # The real error goes to the server log, never to the user.
         logger.exception("Unexpected error while downloading project %s", project_id)
         shutil.rmtree(base, ignore_errors=True)
-        _set_status(db, project_id, "failed", "Unexpected error while downloading the repository")
+        set_status(db, project_id, "failed", "Unexpected error while downloading the repository")
     finally:
         db.close()

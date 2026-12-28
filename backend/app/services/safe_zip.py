@@ -2,7 +2,7 @@ import stat
 import zipfile
 from pathlib import Path, PurePosixPath
 
-SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", ".mypy_cache", ".pytest_cache"}
+SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", ".mypy_cache", ".pytest_cache", "__MACOSX"}
 
 CHUNK_SIZE = 64 * 1024
 
